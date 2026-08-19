@@ -1,0 +1,81 @@
+@import "tailwindcss";
+@import "@fontsource/rubik-doodle-triangles";
+@import "@fontsource/jersey-20";
+
+@theme {
+  --font-doodle: "Rubik Doodle Triangles", cursive;
+  --font-jersey: "Jersey 20", sans-serif;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background-color: #1e1a4d;
+
+  background-image:
+    /* horizontal odd */
+    radial-gradient(
+      circle 1.2px,
+      #372aac 100%,
+      transparent 100%
+    ),
+
+    /* horizontal even */
+    radial-gradient(
+      circle 1.2px,
+      #372aac 100%,
+      transparent 100%
+    ),
+
+    /* vertical odd */
+    radial-gradient(
+      circle 1.2px,
+      #372aac 100%,
+      transparent 100%
+    ),
+
+    /* vertical even */
+    radial-gradient(
+      circle 1.2px,
+      #372aac 100%,
+      transparent 100%
+    );
+
+  background-size:
+    6px 120px,
+    6px 120px,
+    120px 6px,
+    120px 6px;
+
+  background-position:
+    0 0,
+    0 60px,
+    0 0,
+    60px 0;
+
+  background-repeat:
+    repeat,
+    repeat,
+    repeat,
+    repeat;
+
+  animation: move-grid 1.5s linear infinite;
+}
+
+@keyframes move-grid {
+  from {
+    background-position:
+      0 0,
+      0 60px,
+      0 0,
+      60px 0;
+  }
+
+  to {
+    background-position:
+      6px 0,
+      -6px 60px,
+      0 6px,
+      60px -6px;
+  }
+}
