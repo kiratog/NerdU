@@ -1,49 +1,54 @@
 import { useRef } from "react";
 import { useEffect, useState } from "react";
 
-export const Feed = () => {
-  const [video, setVideo] = useState(null);
-  const [seenVideoIds, setSeenVideoIds] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [playing, setPlaying] = useState(false);
+export const Feed = ({ category }) => {
+    const [video, setVideo] = useState(null);
+    const [seenVideoIds, setSeenVideoIds] = useState([]);
+    const [loading, setLoading] = useState(false);
+    const [playing, setPlaying] = useState(false);
 
-  const initialFetchDone = useRef(false);
+    const getNextVideo = async (currentSeenIds = []) => {
+      console.log("CATEGORY:", category);
+      console.log("EXCLUDING:", currentSeenIds);
+        setLoading(true);
 
-  const getNextVideo = async () => {
-    setLoading(true);
+        try {
+            const exclude = currentSeenIds.join(",");
 
-    try {
-      const exclude = seenVideoIds.join(",");
+            const categoryParam = category
+                ? `&category=${encodeURIComponent(category)}`
+                : "";
 
-      const response = await fetch(
-        `http://localhost:5006/api/next-video?exclude=${exclude}`
-      );
+            const response = await fetch(
+                `http://localhost:5006/api/next-video?exclude=${exclude}${categoryParam}`
+            );
 
-      if (!response.ok) {
-        throw new Error("Failed to fetch video");
-      }
+            if (!response.ok) {
+                throw new Error("Failed to fetch video");
+            }
 
-      const data = await response.json();
+            const data = await response.json();
 
-      setVideo(data.video);
-      setPlaying(false)
+            setVideo(data.video);
+            setPlaying(false);
 
-      setSeenVideoIds((prev) => [
-        ...prev,
-        data.video.videoId
-      ]);
-    } catch (error) {
-      console.error(error);
-    } finally {
-      setLoading(false);
-    }
-  };
+            setSeenVideoIds(prev => [
+                ...prev,
+                data.video.videoId
+            ]);
 
-  useEffect(() => {
-    if(initialFetchDone.current) return;
-    initialFetchDone.current = true;
-    getNextVideo();
-  }, []);
+        } catch (error) {
+            console.error(error);
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        setSeenVideoIds([]);
+        setVideo(null);
+        getNextVideo([]);
+    }, [category]);
 
   function formatDuration(duration) {
   const match = duration.match(
@@ -64,29 +69,28 @@ export const Feed = () => {
 }
 
   return (
-<div className="flex flex-col items-center justify-center font-jersey my-auto w-full">
+<div className="flex flex-col items-center justify-center font-jersey my-auto w-full ">
   {loading || !video ? (
-    <div className="animate-pulse bg-indigo-950 w-full max-w-136 max-h-120">
-      <div className="aspect-video w-full rounded bg-[#30305A]" />
+    <div className="animate-pulse bg-indigo-500 w-full max-w-136 max-h-122">
+      <div className="aspect-video w-full rounded bg-indigo-700" />
 
       <div className="mt-7 px-5">
-        <div className="h-5 w-4/5 rounded bg-[#30305A] " />
+        <div className="h-5 w-4/5 rounded bg-indigo-700 " />
 
         <div className="mt-3 flex gap-2">
-          <div className="h-3 w-12 rounded bg-[#30305A]" />
-          <div className="h-3 w-16 rounded bg-[#30305A]" />
-          <div className="h-3 w-15 rounded bg-[#30305A]" />
+          <div className="h-3 w-12 rounded bg-indigo-700" />
+          <div className="h-3 w-16 rounded bg-indigo-700" />
+          <div className="h-3 w-15 rounded bg-indigo-700" />
         </div>
 
       </div>
     </div>
   ) :  (
-    <div className="bg-indigo-950 w-full max-w-136 max-h-100">
+    <div className="bg-indigo-500 w-full max-w-136 text-white border border-black">
 
       <div className= "relative aspect-video w-full overflow-hidden">
         {playing ? (
           <iframe src={`https://www.youtube.com/embed/${video.videoId}?rel=0`} 
-          frameBorder="0" 
           className="h-full w-full"
           allow="autoplay; encrypted-media; picture-in-picture"
           allowFullScreen
@@ -102,19 +106,19 @@ export const Feed = () => {
             alt={video.title}
             className="h-full w-full object-cover"
           />
-          <span className="absolute bottom-2 right-2 rounded bg-black/60 px-1 py-0.5 text-xs font-medium text-olive-400">
+          <span className="absolute bottom-2 right-2 rounded bg-black/60 px-1 py-0.5 text-xs font-medium ">
             {formatDuration(video.duration)}
           </span>
         </button>
         )}
       </div>
-      <div className="mt-3 p-4">
+      <div className="mt-3 p-4 text-white">
 
-        <h2 className="text-[17px] font-medium leading-snug text-olive-300 line-clamp-2">
+        <h2 className="text-[17px] font-medium leading-snug  line-clamp-2">
           {video.title}
         </h2>
 
-        <div className="mt-2 flex items-center gap-2 text-[12px] text-olive-300/60">
+        <div className="mt-2 flex items-center gap-2 text-[12px] text-white/60">
           <span>
             {video.views >= 1000000
               ? `${(video.views / 1000000).toFixed(1)}M`
@@ -129,7 +133,7 @@ export const Feed = () => {
 
           <span>•</span>
 
-          <span className="hover:text-olive-400 cursor-pointer">{video.channelName}</span>
+          <span className="hover:text-white cursor-pointer">{video.channelName}</span>
         </div>
 
       </div>
@@ -137,13 +141,13 @@ export const Feed = () => {
   )}
 
   <button
-    onClick={getNextVideo}
+    onClick={() => getNextVideo(seenVideoIds)}
     disabled={loading}
-    className="mt-5 flex h-10 w-10 items-center justify-center bg-indigo-950 cursor-pointer
+    className="mt-5 flex h-10 w-10 items-center justify-center bg-indigo-500 cursor-pointer border border-black
                text-olive-500
-               fill-olive-400
-               hover:fill-olive-300
-               hover:bg-indigo-950
+               fill-white
+               disabled:fill-white/60
+               hover:bg-indigo-500
                disabled:cursor-not-allowed
                disabled:opacity-40"
     aria-label="Get another video"
@@ -152,7 +156,7 @@ export const Feed = () => {
       width="16"
       height="22"
       viewBox="0 0 16 22"
-      className="transition-transform duration-200 hover:rotate-180"
+      className="transition-transform duration-200 hover:rotate-180 "
     >
       <path
         d="M1.1 15.05C0.733333 14.4167 0.458333 13.7667 0.275 13.1C0.0916667 12.4333 0 11.75 0 11.05C0 8.81667 0.775 6.91667 2.325 5.35C3.875 3.78333 5.76667 3 8 3H8.175L6.575 1.4L7.975 0L11.975 4L7.975 8L6.575 6.6L8.175 5H8C6.33333 5 4.91667 5.5875 3.75 6.7625C2.58333 7.9375 2 9.36667 2 11.05C2 11.4833 2.05 11.9083 2.15 12.325C2.25 12.7417 2.4 13.15 2.6 13.55L1.1 15.05ZM8.025 22L4.025 18L8.025 14L9.425 15.4L7.825 17H8C9.66667 17 11.0833 16.4125 12.25 15.2375C13.4167 14.0625 14 12.6333 14 10.95C14 10.5167 13.95 10.0917 13.85 9.675C13.75 9.25833 13.6 8.85 13.4 8.45L14.9 6.95C15.2667 7.58333 15.5417 8.23333 15.725 8.9C15.9083 9.56667 16 10.25 16 10.95C16 13.1833 15.225 15.0833 13.675 16.65C12.125 18.2167 10.2333 19 8 19H7.825L9.425 20.6L8.025 22Z"

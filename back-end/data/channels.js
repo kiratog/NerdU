@@ -74,6 +74,18 @@ const channels = [
         channelId: "UC4SVo0Ue36XCfOyb5Lh1viQ",
         uploadsPlaylistId: "UU4SVo0Ue36XCfOyb5Lh1viQ",
         active: true
+    },
+    {
+        name: "harvard",
+        channelId: "UCLv7Gzc3VTO6ggFlXY0sOyw",
+        uploadsPlaylistId: "UULv7Gzc3VTO6ggFlXY0sOyw",
+        active: true
+    },
+    {
+        name: "Kurzgesagt: In a Nutshell",
+        channelId: "UCsXVk37bltHxD1rDPwtNM8Q",
+        uploadsPlaylistId: "UUsXVk37bltHxD1rDPwtNM8Q",
+        active: true
     }
 ];
 

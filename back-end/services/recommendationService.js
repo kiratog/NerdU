@@ -1,12 +1,23 @@
 const Video = require("../models/Video");
 
-async function getRandomBatch(region, size = 10, excludedVideoIds = []) {
+async function getRandomBatch(
+    region,
+    category = null,
+    size = 10,
+    excludedVideoIds = []
+) {
+    const match = {
+        region,
+        videoId: { $nin: excludedVideoIds }
+    };
+
+    if (category) {
+        match.categories = category;
+    }
+
     return Video.aggregate([
         {
-            $match: {
-                region,
-                videoId: { $nin: excludedVideoIds }
-            }
+            $match: match
         },
         {
             $sample: {
@@ -28,37 +39,76 @@ function chooseRegion() {
     }
 }
 
-async function getNextVideo(excludedVideoIds = []) {
-    const region = chooseRegion();
+async function getNextVideo(
+    excludedVideoIds = [],
+    category = null
+) {
+    const preferredRegion = chooseRegion();
 
-    let candidates = await getRandomBatch(
-        region,
-        10,
-        excludedVideoIds
-    );
-    let reset = false;
-    if (!candidates.length) {
-        reset = true;
-        candidates = await getRandomBatch(
+    const regions = [
+        preferredRegion,
+        "high",
+        "mid",
+        "low"
+    ];
+
+    // Remove duplicate regions while preserving order.
+    const regionOrder = [...new Set(regions)];
+
+    for (const region of regionOrder) {
+        let candidates = await getRandomBatch(
             region,
+            category,
             10,
-            []
+            excludedVideoIds
         );
-    }
-    if (!candidates.length) {
-        return null;
+
+        // If this region has no unseen videos,
+        // try the same region without exclusions.
+        if (!candidates.length && excludedVideoIds.length > 0) {
+            candidates = await getRandomBatch(
+                region,
+                category,
+                10,
+                []
+            );
+        }
+
+        if (!candidates.length) {
+            continue;
+        }
+
+        const selectedVideo = candidates.reduce(
+            (best, video) => {
+                return video.nerdUScore > best.nerdUScore
+                    ? video
+                    : best;
+            }
+        );
+
+        console.log(
+            "SELECTED REGION:",
+            region
+        );
+
+        console.log(
+            "SELECTED CATEGORY:",
+            category
+        );
+
+        console.log(
+            "SELECTED SCORE:",
+            selectedVideo.nerdUScore
+        );
+
+        return {
+            video: selectedVideo,
+            region,
+            category
+        };
     }
 
-    const selectedVideo = candidates.reduce((best, video) => {
-        return video.nerdUScore > best.nerdUScore
-            ? video
-            : best;
-    });
-    console.log("SELECTED SCORE:", selectedVideo.nerdUScore);
-    return {
-        video: selectedVideo,
-        region,
-    };
+    return null;
 }
 
 module.exports = {

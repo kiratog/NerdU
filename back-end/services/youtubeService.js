@@ -1,4 +1,6 @@
 const channels = require("../data/channels");
+const { classifyVideo } = require("./categoryService");
+const Video = require("../models/Video")
 
 const API_BASE = "https://www.googleapis.com/youtube/v3";
 
@@ -163,7 +165,7 @@ function filterEligibleVideos(videos) {
 function normalisedVideo(video) {
     const duration = video.contentDetails.duration;
 
-    return {
+    const normalised = {
         videoId: video.id,
 
         channelId: video.snippet.channelId,
@@ -179,6 +181,8 @@ function normalisedVideo(video) {
             video.snippet.thumbnails?.medium?.url ||
             video.snippet.thumbnails?.default?.url ||
             null,
+        
+        categories: [],
 
         views: Number(video.statistics?.viewCount || 0),
         likes: Number(video.statistics?.likeCount || 0),
@@ -190,6 +194,10 @@ function normalisedVideo(video) {
         publishedAt: video.snippet.publishedAt,
         categoryId: video.snippet.categoryId
     };
+
+    normalised.categories = classifyVideo(normalised)
+
+    return normalised;
 }
 
 

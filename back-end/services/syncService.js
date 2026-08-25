@@ -9,24 +9,37 @@ const {
     normalisedVideo
 } = require("./youtubeService");
 
-
-async function syncChannel(channel) {
-
-    // --------------------------------------------------
-    // 1. Get IDs of videos we already have in MongoDB
-    // --------------------------------------------------
-
-    const existingVideoIds = new Set(
-        await Video.find(
-            { channelId: channel.channelId },
-            { videoId: 1, _id: 0 }
-        ).distinct("videoId")
-    );
+const { classifyVideo } = require("./categoryService");
+const { calculateAllScores } = require("../utils/scoring");
 
 
-    // --------------------------------------------------
-    // 2. Find NEW uploads
-    // --------------------------------------------------
+// How many channels to sync at once. YouTube's API has a per-second/per-day
+// quota, so this is a bounded pool rather than firing every channel at once —
+// raise it if you have quota headroom and aren't seeing 429s, lower it if
+// you start hitting rate limits.
+const CHANNEL_SYNC_CONCURRENCY = 6;
+
+async function mapWithConcurrency(items, limit, worker) {
+    const results = new Array(items.length);
+    let nextIndex = 0;
+
+    async function runNext() {
+        while (nextIndex < items.length) {
+            const currentIndex = nextIndex++;
+            results[currentIndex] = await worker(items[currentIndex], currentIndex);
+        }
+    }
+
+    const poolSize = Math.min(limit, items.length) || 1;
+    const workers = Array.from({ length: poolSize }, runNext);
+
+    await Promise.all(workers);
+
+    return results;
+}
+
+
+async function syncChannel(channel, existingVideoIds) {
 
     const newVideos = [];
 
@@ -41,7 +54,11 @@ async function syncChannel(channel) {
 
         for (const item of page.items || []) {
 
-            const videoId = item.contentDetails.videoId;
+            const videoId = item.contentDetails?.videoId;
+
+            if (!videoId) {
+                continue;
+            }
 
             if (existingVideoIds.has(videoId)) {
                 foundKnownVideo = true;
@@ -49,6 +66,10 @@ async function syncChannel(channel) {
             }
 
             newVideos.push(item);
+
+            // Remember it immediately so another channel/page
+            // can't accidentally treat it as new again.
+            existingVideoIds.add(videoId);
         }
 
         if (foundKnownVideo) {
@@ -60,144 +81,281 @@ async function syncChannel(channel) {
     } while (pageToken);
 
 
-    // --------------------------------------------------
-    // 3. Process NEW videos
-    // --------------------------------------------------
-
-    let normalizedNewVideos = [];
-
-    if (newVideos.length > 0) {
-
-        const newVideoIds = newVideos.map(
-            item => item.contentDetails.videoId
-        );
-
-        const detailedVideos =
-            await getAllVideoDetails(newVideoIds);
-
-        const eligibleVideos =
-            filterEligibleVideos(detailedVideos);
-
-        normalizedNewVideos =
-            eligibleVideos.map(normalisedVideo);
+    if (!newVideos.length) {
+        return [];
     }
 
 
+    const newVideoIds = newVideos
+        .map(item => item.contentDetails?.videoId)
+        .filter(Boolean);
+
+
+    const detailedVideos =
+        await getAllVideoDetails(newVideoIds);
+
+
+    const eligibleVideos =
+        filterEligibleVideos(detailedVideos);
+
+
+    return eligibleVideos.map(normalisedVideo);
+}
+
+
+async function syncAllChannels() {
+
+    console.log(
+        `Starting sync for ${channels.length} channels...`
+    );
+
+
     // --------------------------------------------------
-    // 4. Refresh statistics for EXISTING videos
+    // 1. Read existing catalog ONCE
     // --------------------------------------------------
 
-    const existingVideos = await Video.find(
-        { channelId: channel.channelId },
-        { videoId: 1, _id: 0 }
-    ).lean();
+    const existingVideos = await Video.find({}).lean();
 
-    const allExistingVideoIds = existingVideos.map(
+    const existingVideoIds = new Set(
+        existingVideos.map(video => video.videoId)
+    );
+
+
+    console.log(
+        `Existing NerdU videos: ${existingVideos.length}`
+    );
+
+
+    // --------------------------------------------------
+    // 2. Sync channels — up to CHANNEL_SYNC_CONCURRENCY at once instead of
+    //    one at a time. existingVideoIds is a plain Set mutated inside
+    //    syncChannel(); that stays safe under concurrency because Node
+    //    only ever runs one piece of JS at a time, so each .add() still
+    //    completes atomically between await points — no race condition.
+    // --------------------------------------------------
+
+    const channelResults = await mapWithConcurrency(
+        channels,
+        CHANNEL_SYNC_CONCURRENCY,
+        async (channel) => {
+            try {
+
+                console.log(`Syncing ${channel.name}...`);
+
+                const channelNewVideos =
+                    await syncChannel(
+                        channel,
+                        existingVideoIds
+                    );
+
+                console.log(
+                    `${channel.name}: ${channelNewVideos.length} new videos`
+                );
+
+                return channelNewVideos;
+
+            } catch (error) {
+
+                console.error(
+                    `Failed to sync ${channel.name}:`,
+                    error.stack || error
+                );
+
+                return [];
+            }
+        }
+    );
+
+    const newVideos = channelResults.flat();
+
+
+    console.log(
+        `Total new videos: ${newVideos.length}`
+    );
+
+
+    // --------------------------------------------------
+    // 3. Combine existing + new videos IN MEMORY
+    // --------------------------------------------------
+
+    const videoMap = new Map();
+
+    for (const video of existingVideos) {
+        videoMap.set(video.videoId, video);
+    }
+
+    for (const video of newVideos) {
+        videoMap.set(video.videoId, video);
+    }
+
+
+    let allVideos = [...videoMap.values()];
+
+
+    // --------------------------------------------------
+    // 4. Refresh statistics ONCE for existing videos
+    // --------------------------------------------------
+
+    const existingIds = existingVideos.map(
         video => video.videoId
     );
 
-    let updatedStatistics = [];
 
-    if (allExistingVideoIds.length > 0) {
+    if (existingIds.length) {
 
-        updatedStatistics =
-            await getVideoStatistics(allExistingVideoIds);
+        console.log(
+            `Refreshing statistics for ${existingIds.length} videos...`
+        );
 
-        const updateOperations = updatedStatistics.map(video => ({
-            updateOne: {
-                filter: {
-                    videoId: video.id
-                },
 
-                update: {
-                    $set: {
-                        views: Number(
-                            video.statistics?.viewCount || 0
-                        ),
+        const statistics =
+            await getVideoStatistics(existingIds);
 
-                        likes: Number(
-                            video.statistics?.likeCount || 0
-                        ),
 
-                        comments: Number(
-                            video.statistics?.commentCount || 0
-                        ),
+        const statisticsMap = new Map(
+            statistics.map(video => [
+                video.id,
+                video.statistics
+            ])
+        );
 
-                        statsUpdatedAt: new Date()
-                    }
+
+        allVideos = allVideos.map(video => {
+
+            const stats =
+                statisticsMap.get(video.videoId);
+
+            if (!stats) {
+                return video;
+            }
+
+
+            return {
+                ...video,
+
+                views: Number(
+                    stats.viewCount || 0
+                ),
+
+                likes: Number(
+                    stats.likeCount || 0
+                ),
+
+                comments: Number(
+                    stats.commentCount || 0
+                ),
+
+                statsUpdatedAt: new Date()
+            };
+        });
+    }
+
+
+    // --------------------------------------------------
+    // 5. Give EVERY video its categories
+    // --------------------------------------------------
+
+    allVideos = allVideos.map(video => ({
+        ...video,
+        categories: classifyVideo(video)
+    }));
+
+
+    // --------------------------------------------------
+    // 6. Calculate NerdU scores ONCE
+    // --------------------------------------------------
+
+    console.log(
+        `Calculating scores for ${allVideos.length} videos...`
+    );
+
+
+    const scoredVideos =
+        calculateAllScores(allVideos);
+
+
+    // --------------------------------------------------
+    // 7. Write final state ONCE
+    // --------------------------------------------------
+
+    const operations = scoredVideos.map(video => ({
+
+        updateOne: {
+
+            filter: {
+                videoId: video.videoId
+            },
+
+            update: {
+                $set: {
+
+                    views: video.views,
+                    likes: video.likes,
+                    comments: video.comments,
+
+                    title: video.title,
+                    description: video.description,
+                    tags: video.tags,
+
+                    thumbnail: video.thumbnail,
+
+                    channelId: video.channelId,
+                    channelName: video.channelName,
+
+                    duration: video.duration,
+                    durationSeconds:
+                        video.durationSeconds,
+
+                    publishedAt:
+                        video.publishedAt,
+
+                    categoryId:
+                        video.categoryId,
+
+                    categories:
+                        video.categories,
+                    nerdUScore:
+                        video.nerdUScore,
+
+                    region:
+                        video.region,
+
+                    statsUpdatedAt:
+                        video.statsUpdatedAt || new Date(),
+
+                    scoreUpdatedAt:
+                        new Date()
                 }
-            }
-        }));
+                
+            },
 
-        if (updateOperations.length > 0) {
-            await Video.bulkWrite(updateOperations);
+            upsert: true
         }
+    }));
+
+
+    if (operations.length) {
+
+        const result =
+            await Video.bulkWrite(operations);
+
+        console.log(
+            `MongoDB updated: ${result.modifiedCount} modified, ${result.upsertedCount} inserted`
+        );
     }
 
-
-    // --------------------------------------------------
-    // 5. Save NEW videos
-    // --------------------------------------------------
-
-    if (normalizedNewVideos.length > 0) {
-
-        const newOperations = normalizedNewVideos.map(video => ({
-            updateOne: {
-                filter: {
-                    videoId: video.videoId
-                },
-
-                update: {
-                    $set: video
-                },
-
-                upsert: true
-            }
-        }));
-
-        await Video.bulkWrite(newOperations);
-    }
-
-
-    // --------------------------------------------------
-    // 6. Return sync summary
-    // --------------------------------------------------
-
-    return {
-        channel: channel.name,
-
-        newVideos: normalizedNewVideos.length,
-
-        statisticsUpdated: updatedStatistics.length
-    };
-}
-
-async function syncAllChannels() {
-    console.log(`Starting sync for ${channels.length} channels...`);
-
-    for (const channel of channels) {
-        try {
-            console.log(`Syncing ${channel.name}...`);
-
-            const result = await syncChannel(channel);
-
-            console.log(
-                `${channel.name}:`,
-                result
-            );
-        } catch (error) {
-            console.error(
-                `Failed to sync ${channel.name}:`,
-                error.message
-            );
-        }
-    }
 
     console.log("All channel syncs complete.");
+
+    return {
+        existingVideos: existingVideos.length,
+        newVideos: newVideos.length,
+        totalVideos: scoredVideos.length
+    };
 }
 
 
 module.exports = {
     syncChannel,
-    syncAllChannels,
+    syncAllChannels
 };

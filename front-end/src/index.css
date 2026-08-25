@@ -7,37 +7,37 @@
   --font-jersey: "Jersey 20", sans-serif;
 }
 
-body {
+body, .grid-bg {
   margin: 0;
   min-height: 100vh;
-  background-color: #1e1a4d;
+  background-color: #615fff;
 
   background-image:
     /* horizontal odd */
     radial-gradient(
       circle 1.2px,
-      #372aac 100%,
+      #0a0a0a 100%,
       transparent 100%
     ),
 
     /* horizontal even */
     radial-gradient(
       circle 1.2px,
-      #372aac 100%,
+      #0a0a0a 100%,
       transparent 100%
     ),
 
     /* vertical odd */
     radial-gradient(
       circle 1.2px,
-      #372aac 100%,
+      #0a0a0a 100%,
       transparent 100%
     ),
 
     /* vertical even */
     radial-gradient(
       circle 1.2px,
-      #372aac 100%,
+      #0a0a0a 100%,
       transparent 100%
     );
 

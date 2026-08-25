@@ -20,6 +20,11 @@ const videoSchema = new mongoose.Schema(
         tags: [String],
         thumbnail: String,
 
+        categories: {
+            type: [String],
+            default: []
+        },
+
         views: Number,
         likes: Number,
         comments: Number,
@@ -44,5 +49,10 @@ const videoSchema = new mongoose.Schema(
         timestamps: true
     }
 )
+
+videoSchema.index({
+    categories: 1,
+    nerdUScore: -1
+})
 
 module.exports = mongoose.model("Video", videoSchema);

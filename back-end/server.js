@@ -10,6 +10,8 @@ const {getNextVideo} = require("./services/recommendationService");
 const { scoreAllVideos } = require("./utils/scoring");
 const Video = require("./models/Video");
 const { syncChannel } = require("./services/syncService");
+const { classifyVideo } = require("./services/categoryService")
+const CATEGORY_RULES = require("./data/categories");
 
 connectDB();
 const app = express()
@@ -22,10 +24,17 @@ app.get('/', (req, res) => {
     res.send("NerdU server is running!")
 });
 
+app.get("/api/categories", (req, res) => {
+    res.json(
+        Object.keys(CATEGORY_RULES)
+    );
+});
+
 app.get('/api/next-video', async (req, res) => {
     try {
         const excluded = req.query.exclude ? req.query.exclude.split(',') : [];
-        const result = await getNextVideo(excluded);
+        const category = req.query.category || null;
+        const result = await getNextVideo(excluded, category);
 
         if(!result){
             return res.status(404).json({
@@ -40,6 +49,7 @@ app.get('/api/next-video', async (req, res) => {
         });
     }
 });
+
 
 app.listen(5006 , () => {
     console.log("Server running on http://localhost:5006")
