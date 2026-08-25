@@ -10,7 +10,7 @@ export const NavBar = ({active, setActive}) => {
         async function fetchCategories() {
             setLoading(true);
             try {
-                const response = await fetch("http://localhost:5006/api/categories");
+                const response = await fetch(`${import.meta.env.VITE_API_URL}/api/categories`);
                 if (!response.ok) {
                     throw new Error("Failed to fetch video");
                 }

@@ -20,7 +20,7 @@ export const Feed = ({ category }) => {
                 : "";
 
             const response = await fetch(
-                `http://localhost:5006/api/next-video?exclude=${exclude}${categoryParam}`
+                `${import.meta.env.VITE_API_URL}/api/next-video?exclude=${exclude}${categoryParam}`
             );
 
             if (!response.ok) {
