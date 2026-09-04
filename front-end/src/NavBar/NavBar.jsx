@@ -26,7 +26,6 @@ export const NavBar = ({active, setActive}) => {
         fetchCategories();
     },[]);
 
-    if(loading) return <p className="text-white/50 text-sm">Loading…</p>;
 
     return(
         <>
